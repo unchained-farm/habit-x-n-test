@@ -1885,10 +1885,15 @@ const LICENSE_CONFIG = {
   productUrl: ''
 };
 const LICENSE_LS_KEY = 'uf-license';
+// 開発用バイパス（?nolicense=1）の永続化キー。実キー認証の保存（uf-license）とは別キーにし、保存データ上も区別する。
+const LICENSE_BYPASS_LS_KEY = 'uf-license-bypass';
 function loadLicenseRec(){ try { return JSON.parse(localStorage.getItem(LICENSE_LS_KEY)); } catch { return null; } }
 function hasValidLicense(){ const r = loadLicenseRec(); return !!(r && r.status === 'valid' && r.key); }
 function licenseBypassed(){ try { return new URLSearchParams(location.search).has('nolicense'); } catch { return false; } }
-function isLicensed(){ return licenseBypassed() || hasValidLicense(); }
+function loadBypassRec(){ try { return JSON.parse(localStorage.getItem(LICENSE_BYPASS_LS_KEY)); } catch { return null; } }
+function hasBypassRecord(){ const r = loadBypassRec(); return !!(r && r.bypass === true); }
+function saveBypassRecord(){ try { localStorage.setItem(LICENSE_BYPASS_LS_KEY, JSON.stringify({ bypass: true, source: 'nolicense', savedAt: new Date().toISOString() })); } catch {} }
+function isLicensed(){ return licenseBypassed() || hasBypassRecord() || hasValidLicense(); }
 async function verifyLicenseKey(key){
   const body = new URLSearchParams({ product_id: LICENSE_CONFIG.productId, license_key: key, increment_uses_count: 'false' });
   const res = await fetch(LICENSE_CONFIG.verifyUrl, { method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body });
@@ -1920,6 +1925,7 @@ async function submitLicense(){
     const r = await verifyLicenseKey(key);
     if(r.ok){
       localStorage.setItem(LICENSE_LS_KEY, JSON.stringify({ key, status: 'valid', verifiedAt: new Date().toISOString() }));
+      try { localStorage.removeItem(LICENSE_BYPASS_LS_KEY); } catch {} // 実キー認証が成立したらバイパス保存は破棄し、以後は実キーの状態だけで判定する
       msg.style.color = 'var(--grn)'; msg.textContent = t('licOk');
       setTimeout(hideLicenseGate, 600);
       toast(t('licOk'));
@@ -1933,7 +1939,12 @@ async function submitLicense(){
   } finally { btn.disabled = false; }
 }
 function initLicenseGate(){
-  try { if(new URLSearchParams(location.search).has('resetlicense')) localStorage.removeItem(LICENSE_LS_KEY); } catch {}
+  let resetRequested = false;
+  try { resetRequested = new URLSearchParams(location.search).has('resetlicense'); } catch {}
+  if(resetRequested){ try { localStorage.removeItem(LICENSE_LS_KEY); localStorage.removeItem(LICENSE_BYPASS_LS_KEY); } catch {} }
+  // ?nolicense=1 で開いたらバイパス利用を端末に保存し、次回以降の通常起動（ホーム画面アイコン等）でもゲートを再表示しない。
+  // ?resetlicense=1 が同時指定された場合はリセットを優先し、保存しない。
+  if(licenseBypassed() && !resetRequested && !hasBypassRecord()) saveBypassRecord();
   if(isLicensed()){
     hideLicenseGate();
     // ソフト再検証: APIが明示的に「無効」と返した場合のみ締め出す。通信失敗時は最後の成功状態を保持する

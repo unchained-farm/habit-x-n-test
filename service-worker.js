@@ -1,4 +1,4 @@
-const CACHE_NAME = 'uf-cache-2026120401';
+const CACHE_NAME = 'uf-cache-2026120402';
 const ASSETS = [
   './',
   './index.html',
